@@ -131,6 +131,20 @@
       var others = shuffle(range(n).filter(function (i) { return i !== correct; }), rng);
       var order = []; for (var p = 0, k = 0; p < n; p++) order.push(p === pos ? correct : others[k++]);
       d.order = order; d.correctPos = pos; s.lastPos = pos;
+    } else if (q.type === "bowtie") {
+      // center column: correct condition moves to a new spot every time (like mc)
+      var cn = q.center.o.length, cc = -1;
+      q.center.o.forEach(function (o, i) { if (o.ok) cc = i; });
+      var cspots = range(cn).filter(function (p) { return p !== s.lastPos; });
+      var cpos = cspots[Math.floor(rng() * cspots.length)];
+      var cothers = shuffle(range(cn).filter(function (i) { return i !== cc; }), rng);
+      var corder = []; for (var cp = 0, ck = 0; cp < cn; cp++) corder.push(cp === cpos ? cc : cothers[ck++]);
+      s.lastPos = cpos;
+      var lo, ro, g4 = 0;
+      do { lo = shuffle(range(q.left.o.length), rng); ro = shuffle(range(q.right.o.length), rng); g4++; }
+      while (s.lastOrder && sameArr(lo.concat(ro), s.lastOrder) && g4 < 20);
+      s.lastOrder = lo.concat(ro);
+      d.center = corder; d.correctPos = cpos; d.left = lo; d.right = ro;
     } else if (q.type === "sata") {
       var ord;
       do { ord = shuffle(range(q.o.length), rng); } while (sameArr(ord, s.lastOrder) && q.o.length > 2);
@@ -151,7 +165,8 @@
   /* response shapes:
      mc: option index (original index)        sata: array of original indices
      tf: true/false                           order: array of original item indices in the client's order
-     match: array where [leftIdx] = original right index chosen    calc: number or string */
+     match: array where [leftIdx] = original right index chosen    calc: number or string
+     bowtie: {center: idx, left: [idx, idx], right: [idx, idx]} (original indices) */
   Engine.prototype.grade = function (qid, response) {
     var q = this.qById[qid], r = { correct: false, mistakes: [], wrongPicks: [], missed: [], trap: null };
     if (q.type === "mc") {
@@ -166,6 +181,24 @@
       });
       if (r.missed.length) r.mistakes.push("underSelect");
       r.correct = !r.wrongPicks.length && !r.missed.length;
+    } else if (q.type === "bowtie") {
+      // response: {center: idx, left: [idx...], right: [idx...]}; correct only if all three columns are right
+      var resp = response || {}, okAll = true;
+      r.cols = {};
+      ["center", "left", "right"].forEach(function (col) {
+        var opts = q[col].o, picks = col === "center" ? (resp.center == null ? [] : [resp.center]) : (resp[col] || []);
+        var pk = {}; picks.forEach(function (i) { pk[i] = true; });
+        var cr = { wrong: [], missed: [] };
+        opts.forEach(function (o, i) {
+          if (pk[i] && !o.ok) { cr.wrong.push(i); if (o.m) r.mistakes.push(o.m); }
+          if (!pk[i] && o.ok) cr.missed.push(i);
+        });
+        if (cr.wrong.length || cr.missed.length) okAll = false;
+        r.cols[col] = cr;
+      });
+      if ((r.cols.left.missed.length || r.cols.right.missed.length) && !r.cols.left.wrong.length && !r.cols.right.wrong.length) r.mistakes.push("underSelect");
+      if (!okAll && !r.mistakes.length) r.mistakes.push(q.m || "priority");
+      r.correct = okAll;
     } else if (q.type === "tf") {
       r.correct = response === q.a;
       if (!r.correct) r.mistakes.push(q.m || "mechanism");

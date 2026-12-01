@@ -17,6 +17,7 @@ var html = read("engine/shell.html")
   .replace("{{DESC}}", "Active-recall drill for " + content.exam.title)
   .replace("{{STYLES}}", function () { return read("engine/styles.css"); })
   .replace("{{ENGINE}}", function () { return safe(read("engine/engine.js")); })
+  .replace("{{VISUALS}}", function () { return safe(read("engine/visuals.js") + "\n" + read("engine/confetti.js")); })
   .replace("{{CONTENT}}", function () { return safe(fs.readFileSync(contentPath, "utf8")); })
   .replace("{{UI}}", function () { return safe(read("engine/ui.js")); });
 fs.mkdirSync(path.dirname(out), { recursive: true });

@@ -39,6 +39,23 @@ L.push("");
 L.push("- Chi-square (3 df) = " + chi.toFixed(2) + " (under 7.81 means no detectable bias at p = 0.05): **" + (chi < 7.81 ? "even" : "UNEVEN") + "**");
 L.push("- Times the correct answer stayed in the same spot as the question's previous showing: **" + sameTwice + "**");
 
+// bow tie: correct condition (center column) lands evenly
+var bts = c.questions.filter(function (q) { return q.type === "bowtie"; });
+if (bts.length) {
+  var bn = bts[0].center.o.length, bc = range0(bn), bt = 0, bsame = 0;
+  bts.forEach(function (q) {
+    var prev = null;
+    for (var i = 0; i < PER; i++) {
+      var d = e.present(q.id, st, rng); bc[d.correctPos]++; bt++;
+      if (prev === d.correctPos) bsame++; prev = d.correctPos;
+      if (!q.center.o[d.center[d.correctPos]].ok) throw new Error("bow tie display bug " + q.id);
+    }
+  });
+  var bexp = bt / bn, bchi = 0; bc.forEach(function (n) { bchi += (n - bexp) * (n - bexp) / bexp; });
+  L.push("- Bow tie (" + bts.length + " questions × " + PER + "): correct condition by letter: " + bc.map(function (n, i) { return LET[i] + " " + (n / bt * 100).toFixed(2) + "%"; }).join(", ") + " (target " + (100 / bn).toFixed(2) + "% each; chi-square " + bchi.toFixed(2) + ", **" + (bchi < 7.81 ? "even" : "UNEVEN") + "**). Same spot twice in a row: **" + bsame + "**");
+}
+function range0(n) { var a = []; for (var i = 0; i < n; i++) a.push(0); return a; }
+
 // select-all: correct choices spread across letters (6-choice questions)
 var sata = c.questions.filter(function (q) { return q.type === "sata" && q.o.length === 6; });
 var sc = [0, 0, 0, 0, 0, 0], shows = 0, sameOrder = 0;
@@ -87,6 +104,12 @@ function respond(q, d, ok) {
   if (q.type === "tf") return ok ? q.a : !q.a;
   if (q.type === "order") { var a = q.items.map(function (x, i) { return i; }); if (!ok) { var t = a[0]; a[0] = a[1]; a[1] = t; } return a; }
   if (q.type === "match") { var m = q.pairs.map(function (x, i) { return i; }); if (!ok) { var u = m[0]; m[0] = m[1]; m[1] = u; } return m; }
+  if (q.type === "bowtie") {
+    var pickOk = function (col) { var a = []; q[col].o.forEach(function (o, i) { if (o.ok) a.push(i); }); return a; };
+    var cen = d.center[d.correctPos], left = pickOk("left"), right = pickOk("right");
+    if (!ok) { var wl = q.left.o.map(function (o, i) { return i; }).filter(function (i) { return !q.left.o[i].ok; }); left = [left[0], wl[0]]; }
+    return { center: cen, left: left, right: right };
+  }
   if (q.type === "calc") return ok ? q.a : (q.traps && q.traps[0] ? q.traps[0].v : q.a + 10);
 }
 function runSession(state, built, now, label) {
@@ -104,7 +127,7 @@ function runSession(state, built, now, label) {
 }
 function topicLine(ids) { return ids.map(function (id) { return e.qById[id].topic; }); }
 
-var state = e.newState(), now = Date.parse("2026-11-08T14:00:00Z");
+var state = e.newState(), now = Date.parse(c.exam.date + "T14:00:00Z") - 6 * 24 * HOUR; // a week out from the exam
 var pre = e.buildPretest(state, rng);
 L.push("## Simulation 2: pre-test, then a 30- and 45-minute plan\n");
 L.push("A simulated student (strong on ulcer drugs, weak on bowel drugs and nutrition) takes each session. These are demo answers, not yours.\n");

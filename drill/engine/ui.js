@@ -9,7 +9,11 @@
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function topicName(id) { return (E.topicById[id] || {}).name || id; }
-  function fmtName(t) { return { mc: "Multiple choice", sata: "Select all that apply", tf: "True or false", order: "Put in order", match: "Matching", calc: "Dosage calculation" }[t]; }
+  var PALETTE = ["#e4572e", "#8e44ad", "#f2a541", "#2e86de", "#16a085", "#c0392b", "#d63384", "#27ae60", "#6c5ce7", "#0097a7", "#e67e22", "#1abc9c", "#3867d6", "#b33771"];
+  var COLORFUL = (C.settings || {}).theme === "colorful";
+  function topicColor(id) { var t = E.topicById[id]; return (t && t.color) || PALETTE[(t ? t.order : 0) % PALETTE.length]; }
+  function vis(cid) { var k = E.conceptById[cid]; return k && k.visual && window.DrillVisuals ? window.DrillVisuals.render(k.visual, topicColor(k.topic)) : ""; }
+  function fmtName(t) { return { bowtie: "Bow tie", mc: "Multiple choice", sata: "Select all that apply", tf: "True or false", order: "Put in order", match: "Matching", calc: "Dosage calculation" }[t]; }
   function tagName(t) { return { pretest: "Pre-test", weak: "Weak topic", missed: "Rested miss", "new": "New", fill: "Review", followup: "Follow-up on a miss", lastpass: "Last pass", custom: "Practice" }[t] || ""; }
   function chip(r) { return '<span class="chip ' + (r === "Not rated" ? "none" : esc(r)) + '">' + esc(r) + "</span>"; }
   function daysLeft() { var d = Math.ceil((Date.parse(C.exam.date + "T08:00:00") - Date.now()) / 864e5); return d > 1 ? d + " days to the exam" : d === 1 ? "Exam tomorrow" : d === 0 ? "Exam today" : "Exam date passed"; }
@@ -68,7 +72,8 @@
   /* ---------------- shell ---------------- */
   function shell(inner) {
     var onHome = view.name === "home";
-    return '<header class="top"><div class="top-in">' +
+    var stripe = COLORFUL ? '<div class="stripe" aria-hidden="true">' + C.topics.map(function (t) { return '<i style="background:' + topicColor(t.id) + '"></i>'; }).join("") + "</div>" : "";
+    return '<header class="top">' + stripe + '<div class="top-in">' +
       '<div class="brand"><b>' + esc(C.exam.title) + ' drill</b><span>' + esc(daysLeft()) + " · " + esc(C.exam.date) + "</span></div>" +
       '<span id="sync" class="sync"><i></i></span>' +
       '<button class="btn small' + (onHome ? " on" : "") + '" data-act="home"' + (onHome ? ' aria-current="page"' : "") + ">Main screen</button>" +
@@ -123,7 +128,7 @@
       var r = E.topicRating(state, t.id), ids = E.qsByTopic[t.id];
       var prac = ids.filter(function (id) { return E.practiced(state, id); }).length, solid = ids.filter(function (id) { return E.isSolid(state, id); }).length;
       var pr = state.pretest && state.pretest.results[t.id];
-      return "<tr><td class=\"n\">" + (i + 1) + "</td><td>" + esc(t.name) + (C.thin && C.thin[t.id] ? ' <span class="muted" title="' + esc(C.thin[t.id]) + '">· thin</span>' : "") + "</td><td>" + chip(r.rating) + "</td><td class=\"n\">" + (r.pct == null ? "—" : r.pct + "%") + "</td><td class=\"n\">" + (pr ? pr.pct + "%" : "—") + "</td><td class=\"n\">" + prac + "/" + ids.length + "</td><td class=\"n\">" + solid + "</td></tr>";
+      return "<tr><td class=\"n\">" + (i + 1) + "</td><td>" + (COLORFUL ? '<span class="dot" style="background:' + topicColor(t.id) + '"></span>' : "") + esc(t.name) + (C.thin && C.thin[t.id] ? ' <span class="muted" title="' + esc(C.thin[t.id]) + '">· thin</span>' : "") + "</td><td>" + chip(r.rating) + "</td><td class=\"n\">" + (r.pct == null ? "—" : r.pct + "%") + "</td><td class=\"n\">" + (pr ? pr.pct + "%" : "—") + "</td><td class=\"n\">" + prac + "/" + ids.length + "</td><td class=\"n\">" + solid + "</td></tr>";
     }).join("");
     h.push('<section><h2>Topics</h2><p class="muted">Live rating uses your last ' + O.ratingWindow + " answers in the topic. Strong 80%+, Okay 60–79%, Weak under 60%. Solid = the full question right the last two times, at least " + O.solidGapHours + " hours apart.</p>" +
       '<div class="tablewrap"><table><thead><tr><th>#</th><th>Topic</th><th>Rating</th><th>Live</th><th>Pre-test</th><th>Practiced</th><th>Solid</th></tr></thead><tbody>' + rows + "</tbody></table></div></section>");
@@ -158,7 +163,7 @@
     if (!s.display || s.display.qid !== id) { s.display = E.present(id, state, rng); store.save(); }
     if (!ui || ui.qid !== id) {
       var think = (s.display.type === "tf" || s.display.type === "calc") ? 0 : O.thinkSeconds;
-      ui = { qid: id, sel: null, multi: {}, orderNow: s.display.order ? s.display.order.slice() : null, match: {}, calc: "", guessed: false, graded: null, think: think };
+      ui = { qid: id, bt: { center: null, left: [], right: [] }, sel: null, multi: {}, orderNow: s.display.order ? s.display.order.slice() : null, match: {}, calc: "", guessed: false, graded: null, think: think };
     }
   }
   function questionView() {
@@ -170,7 +175,7 @@
     var h = [];
     h.push('<section><div class="qhead"><span class="label">' + esc(s.label) + " · question " + (answered + 1) + " of " + total + "</span>" + (entry.tag ? '<span class="chip tag">' + esc(tagName(entry.tag)) + "</span>" : "") + "</div>" +
       '<div class="progress"><i style="width:' + Math.round(answered / total * 100) + '%"></i></div></section>');
-    h.push('<section class="panel"><div class="qhead"><span class="label">' + esc(topicName(q.topic)) + '</span><span class="fmt">' + esc(fmtName(q.type)) + "</span></div>" +
+    h.push('<section class="panel qcard" style="--tc:' + topicColor(q.topic) + '"><div class="qhead"><span class="label topic">' + esc(topicName(q.topic)) + '</span><span class="fmt">' + esc(fmtName(q.type)) + "</span></div>" +
       '<p class="stem">' + esc(q.stem) + "</p>" + answerArea(q, d) +
       '<div class="tools">' +
       '<button class="btn small star' + (st.star ? " on" : "") + '" data-act="star" aria-pressed="' + !!st.star + '">' + (st.star ? "★ Starred" : "☆ Star") + "</button>" +
@@ -189,6 +194,23 @@
         "<p>Answer it in your head before the choices appear.</p></div>";
     }
     var g = ui.graded, res = g && g.res, out = [];
+    if (q.type === "bowtie") {
+      var colHtml = function (col, orderArr) {
+        var spec = q[col], pick = col === "center" ? 1 : spec.pick, chosen = col === "center" ? (ui.bt.center == null ? [] : [ui.bt.center]) : ui.bt[col];
+        var o = ['<div class="bt-col bt-' + col + '"><div class="bt-h"><span class="label">' + esc(spec.label) + '</span><span class="fmt">Pick ' + pick + "</span></div>"];
+        orderArr.forEach(function (oi, pos) {
+          var op = spec.o[oi], sel = chosen.indexOf(oi) >= 0, cls = "opt";
+          if (g) { if (op.ok) cls += " right"; else if (sel) cls += " wrong"; } else if (sel) cls += " sel";
+          o.push('<button class="' + cls + '" data-act="btpick" data-col="' + col + '" data-i="' + oi + '"' + (g ? " disabled" : "") + ' aria-pressed="' + sel + '"><span class="let">' + LET[pos] + '</span><span class="txt">' + esc(op.t) + "</span></button>");
+        });
+        o.push("</div>");
+        return o.join("");
+      };
+      out.push('<div class="bowtie">' + colHtml("left", d.left) + colHtml("center", d.center) + colHtml("right", d.right) + "</div>");
+      var ready = ui.bt.center != null && ui.bt.left.length === q.left.pick && ui.bt.right.length === q.right.pick;
+      if (!g) out.push('<div class="row"><button class="btn primary" data-act="check"' + (ready ? "" : " disabled") + ">Check bow tie</button></div>");
+      return out.join("");
+    }
     if (q.type === "mc" || q.type === "sata") {
       out.push('<div class="opts" role="' + (q.type === "mc" ? "radiogroup" : "group") + '">');
       d.order.forEach(function (oi, pos) {
@@ -232,11 +254,18 @@
 
   function feedback(q, d, g) {
     var r = g.res, h = [], s = sess();
-    h.push('<section class="panel fb"><p class="verdict ' + (r.correct ? "ok" : "no") + '">' + (r.correct ? (ui.guessed ? "Right, but you marked it a guess" : "Right") : "Not quite") + "</p>");
+    h.push('<section class="panel fb" style="--tc:' + topicColor(q.topic) + '"><p class="verdict ' + (r.correct ? "ok" : "no") + '" id="verdict">' + (r.correct ? (ui.guessed ? "Right, but you marked it a guess" : "Right") : "Not quite") + "</p>");
     // why my pick is wrong
+    var BTCOLS = [["center", "Condition"], ["left", "Actions"], ["right", "Monitor"]];
     if (!r.correct) {
       var mine = [];
-      if (q.type === "mc" || q.type === "sata") {
+      if (q.type === "bowtie") {
+        BTCOLS.forEach(function (cl) {
+          var cr = r.cols[cl[0]], opts = q[cl[0]].o;
+          cr.wrong.forEach(function (i) { mine.push("<li><b>" + cl[1] + ": " + esc(opts[i].t) + "</b>. " + esc(opts[i].w) + "</li>"); });
+          cr.missed.forEach(function (i) { mine.push("<li>" + cl[1] + ": you left out <b>" + esc(opts[i].t) + "</b>. " + esc(opts[i].w || "") + "</li>"); });
+        });
+      } else if (q.type === "mc" || q.type === "sata") {
         r.wrongPicks.forEach(function (i) { mine.push("<li><b>" + esc(q.o[i].t) + "</b>: " + esc(q.o[i].w) + "</li>"); });
         r.missed.forEach(function (i) { mine.push("<li>You left out <b>" + esc(q.o[i].t) + "</b>. " + esc(q.o[i].w || "") + "</li>"); });
       } else if (q.type === "tf") mine.push("<li>" + esc(q.w) + "</li>");
@@ -251,7 +280,8 @@
     }
     // correct answer
     var right = "";
-    if (q.type === "mc") right = esc(q.o.filter(function (o) { return o.ok; })[0].t);
+    if (q.type === "bowtie") right = "<ul>" + BTCOLS.map(function (cl) { return "<li><b>" + cl[1] + ":</b> " + q[cl[0]].o.filter(function (o) { return o.ok; }).map(function (o) { return esc(o.t); }).join("; ") + "</li>"; }).join("") + "</ul>";
+    else if (q.type === "mc") right = esc(q.o.filter(function (o) { return o.ok; })[0].t);
     else if (q.type === "sata") right = "<ul>" + q.o.filter(function (o) { return o.ok; }).map(function (o) { return "<li>" + esc(o.t) + "</li>"; }).join("") + "</ul>";
     else if (q.type === "tf") right = q.a ? "True" : "False";
     else if (q.type === "order") right = "<ol>" + q.items.map(function (it) { return "<li>" + esc(it.t) + "</li>"; }).join("") + "</ol>";
@@ -261,13 +291,15 @@
     h.push('<div class="block key"><span class="label">The key idea</span><p>' + esc(q.key) + "</p></div>");
     // every wrong option explained
     var why = [];
-    if (q.type === "mc" || q.type === "sata") q.o.forEach(function (o) { if (!o.ok) why.push("<li><b>" + esc(o.t) + "</b>: " + esc(o.w) + "</li>"); });
+    if (q.type === "bowtie") BTCOLS.forEach(function (cl) { q[cl[0]].o.forEach(function (o) { if (!o.ok) why.push("<li><b>" + cl[1] + ": " + esc(o.t) + "</b>. " + esc(o.w) + "</li>"); }); });
+    else if (q.type === "mc" || q.type === "sata") q.o.forEach(function (o) { if (!o.ok) why.push("<li><b>" + esc(o.t) + "</b>: " + esc(o.w) + "</li>"); });
     else if (q.type === "tf") why.push("<li><b>" + (q.a ? "False" : "True") + "</b>: " + esc(q.w) + "</li>");
     else if (q.type === "calc") (q.traps || []).forEach(function (t) { why.push("<li><b class=\"num\">" + esc(t.v) + " " + esc(q.unit || "") + "</b>: " + esc(t.w) + "</li>"); });
     else if (q.type === "order") q.items.forEach(function (it, i) { why.push("<li><b>" + (i + 1) + ". " + esc(it.t) + "</b>: " + esc(it.w) + "</li>"); });
     else if (q.type === "match") q.pairs.forEach(function (p) { why.push("<li><b>" + esc(p.l) + "</b>: " + esc(p.w) + "</li>"); });
     if (why.length) h.push('<div class="block"><span class="label">' + (q.type === "order" || q.type === "match" ? "Why each piece goes where it does" : "Why each wrong option is wrong") + "</span><ul>" + why.join("") + "</ul></div>");
     if (q.type === "sata") h.push('<div class="block"><span class="label">Why the right ones belong</span><ul>' + q.o.filter(function (o) { return o.ok && o.w; }).map(function (o) { return "<li><b>" + esc(o.t) + "</b>: " + esc(o.w) + "</li>"; }).join("") + "</ul></div>");
+    if (r.correct && vis(q.c)) h.push(vis(q.c));
     if (!r.correct) {
       h.push(conceptCard(q.c, r.mistakes, true));
       if (g.fu && g.fu.qid) h.push('<p class="note">A different question on this idea is coming up a few questions from now.</p>');
@@ -279,8 +311,8 @@
   function conceptCard(cid, mistakes, open) {
     var k = E.conceptById[cid];
     var ml = (mistakes || []).map(function (m) { return '<span class="chip mistake">' + esc(C.mistakes[m] || m) + "</span>"; }).join(" ");
-    return '<div class="card"><div class="ttl"><span class="label">Concept card</span><span class="muted">' + esc(topicName(k.topic)) + "</span></div><h3>" + esc(k.title) + "</h3>" +
-      (ml ? '<div class="row">' + ml + "</div>" : "") +
+    return '<div class="card ccard" style="--tc:' + topicColor(k.topic) + '"><div class="ttl"><span class="label">Concept card</span><span class="muted">' + esc(topicName(k.topic)) + "</span></div><h3>" + esc(k.title) + "</h3>" +
+      (ml ? '<div class="row">' + ml + "</div>" : "") + vis(cid) +
       "<ul>" + k.card.map(function (b) { return "<li>" + esc(b) + "</li>"; }).join("") + '</ul><p class="src">Source: ' + esc(k.src) + "</p></div>";
   }
 
@@ -302,7 +334,8 @@
   function check() {
     var q = curQ(), s = sess(), resp;
     if (!q || ui.graded) return;
-    if (q.type === "mc") { if (ui.sel == null) return; resp = ui.sel; }
+    if (q.type === "bowtie") { resp = { center: ui.bt.center, left: ui.bt.left.slice(), right: ui.bt.right.slice() }; }
+    else if (q.type === "mc") { if (ui.sel == null) return; resp = ui.sel; }
     else if (q.type === "sata") resp = Object.keys(ui.multi).filter(function (k) { return ui.multi[k]; }).map(Number);
     else if (q.type === "tf") resp = ui.sel;
     else if (q.type === "order") resp = ui.orderNow.slice();
@@ -313,6 +346,9 @@
     store.save();
     render();
     var fb = document.querySelector(".fb"); if (fb) fb.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (out.result.correct && (C.settings || {}).confetti && window.DrillConfetti) {
+      window.DrillConfetti.burst(C.topics.map(function (t) { return topicColor(t.id); }), document.getElementById("verdict"), { count: ui.guessed ? 70 : 150 });
+    }
   }
   function next() {
     var s = sess();
@@ -377,7 +413,7 @@
     if (!rows.length) { h.push('<p class="empty">No misses yet. Take the pre-test or a plan, and anything you miss lands here grouped by concept.</p>'); return h.join(""); }
     h.push('<section><h2>Mistakes you keep making</h2><div class="row">' + tally.slice(0, 8).map(function (t) { return '<span class="chip mistake">' + esc(t.label) + ' <span class="num">×' + t.n + "</span></span>"; }).join("") + "</div></section>");
     h.push("<section><h2>By concept</h2>" + rows.map(function (r) {
-      return '<details class="card"><summary><span><b>' + esc(r.title) + '</b><br><span class="muted">' + esc(topicName(r.topic)) + " · " + r.misses + (r.misses === 1 ? " miss" : " misses") + " · " + r.open + ' open</span></span><button class="btn small primary" data-act="drillconcept" data-c="' + esc(r.concept) + '">Drill this</button></summary>' +
+      return '<details class="card ccard" style="--tc:' + topicColor(r.topic) + '"><summary><span><b>' + esc(r.title) + '</b><br><span class="muted">' + esc(topicName(r.topic)) + " · " + r.misses + (r.misses === 1 ? " miss" : " misses") + " · " + r.open + ' open</span></span><button class="btn small primary" data-act="drillconcept" data-c="' + esc(r.concept) + '">Drill this</button></summary>' +
         '<div class="row">' + r.mistakes.map(function (m) { return '<span class="chip mistake">' + esc(m.label) + ' <span class="num">×' + m.n + "</span></span>"; }).join("") + "</div>" +
         conceptCard(r.concept, []) + "</details>";
     }).join("") + "</section>");
@@ -427,6 +463,14 @@
         var i = +el.getAttribute("data-i");
         if (q.type === "mc") ui.sel = i; else ui.multi[i] = !ui.multi[i];
         render(); break;
+      case "btpick":
+        var col = el.getAttribute("data-col"), bi = +el.getAttribute("data-i");
+        if (col === "center") ui.bt.center = ui.bt.center === bi ? null : bi;
+        else {
+          var arr = ui.bt[col], at = arr.indexOf(bi);
+          if (at >= 0) arr.splice(at, 1); else { arr.push(bi); if (arr.length > q[col].pick) arr.shift(); }
+        }
+        render(); break;
       case "tf": ui.sel = el.getAttribute("data-v") === "true"; check(); break;
       case "up": case "down":
         var p = +el.getAttribute("data-p"), t = act === "up" ? p - 1 : p + 1, a = ui.orderNow, tmp = a[p]; a[p] = a[t]; a[t] = tmp; render();
@@ -455,6 +499,7 @@
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") store.refresh(); });
 
   /* ---------------- boot ---------------- */
+  if (COLORFUL) document.documentElement.classList.add("colorful");
   state = store.load() || E.newState();
   if (state.exam !== C.exam.id) state = E.newState();
   render();

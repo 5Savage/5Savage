@@ -7,11 +7,13 @@ engine/engine.js     scheduling, shuffling, grading, ratings, plans, sync merge 
 engine/ui.js         screens
 engine/styles.css    look
 engine/shell.html    page template
+engine/visuals.js    concept diagrams drawn from data (flow, converge, tiles, bars, formula)
+engine/confetti.js   celebration on a right answer (settings.confetti)
 exams/<exam>/content.js   topics, concept cards, questions, sources  ← the only thing that changes per exam
 tools/validate.js    content checks: counts per topic/format, duplicates, explanations N of N, sources
 tools/simulate.js    answer-position fairness, no-repeat ordering, pre-test + 30/45-min plan mix
 tools/build.js       bundles engine + content into dist/<exam>.html
-REPORT.md            latest validate + simulate output
+exams/<exam>/REPORT.md   latest validate + simulate output for that exam
 ```
 
 ## New exam
@@ -35,3 +37,10 @@ Progress is stored per exam id, so exams never mix.
 - 30 / 45-minute plans: 20 / 30 questions: about half weak topics, a third rested misses, the rest new; shortfalls are backfilled.
 - Last pass: questions tagged `hy`, shakiest first; all or the 20 weakest.
 - Sync: the page saves to the signed-in viewer's private claude.ai record (`data/users/<id>/<exam>`), with a device copy as fallback, and merges both on open and when the tab comes back into view.
+
+## Content options
+
+- `type: "bowtie"` — NCLEX bow tie: `center` (1 correct condition), `left` (actions, `pick` correct), `right` (parameters to monitor, `pick` correct). Every option gets `w` (why) and wrong ones a mistake label `m`. Right only if all three columns are right.
+- `concept.visual` — a diagram on the concept card and after answers: `{kind: "flow" | "converge" | "tiles" | "bars" | "formula", title, ...}` (see `engine/visuals.js`).
+- `topic.color` — the topic's color in the colorful theme.
+- `settings: { theme: "colorful", confetti: true, thinkSeconds: 12 }`.

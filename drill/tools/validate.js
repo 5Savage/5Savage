@@ -61,6 +61,17 @@ function validate(c) {
     } else if (t === "match") {
       var rs = {};
       q.pairs.forEach(function (p) { itemTotal++; if (p.w) itemExplained++; else errors.push(q.id + ": pair missing reason"); if (rs[p.r]) errors.push(q.id + ": duplicate right side " + p.r); rs[p.r] = 1; });
+    } else if (t === "bowtie") {
+      [["center", 1], ["left", q.left && q.left.pick], ["right", q.right && q.right.pick]].forEach(function (cp) {
+        var col = q[cp[0]];
+        if (!col || !col.o || !col.label) { errors.push(q.id + ": bow tie missing " + cp[0] + " column"); return; }
+        var nok = col.o.filter(function (o) { return o.ok; }).length;
+        if (nok !== cp[1]) errors.push(q.id + ": bow tie " + cp[0] + " needs " + cp[1] + " correct, has " + nok);
+        col.o.forEach(function (o) {
+          if (o.ok) { correctTotal++; if (o.w) correctExplained++; }
+          else { wrongTotal++; if (o.w && o.w.length > 8) wrongExplained++; else errors.push(q.id + ": bow tie option missing explanation: " + o.t); if (!o.m || !c.mistakes[o.m]) errors.push(q.id + ": bow tie option needs a known mistake label: " + o.t); }
+        });
+      });
     } else if (t === "calc") {
       if (typeof q.a !== "number") errors.push(q.id + ": calc needs numeric answer");
       if (!q.steps || !q.steps.length) errors.push(q.id + ": calc needs worked steps");
@@ -70,6 +81,13 @@ function validate(c) {
   c.concepts.forEach(function (k) {
     var n = e.qsByConcept[k.id].length;
     if (n < 2) errors.push("concept " + k.id + " has " + n + " question(s); needs 2+ so a miss can get a different follow-up");
+  });
+  c.concepts.forEach(function (k) {
+    if (!k.visual) return;
+    var kinds = { flow: "steps", converge: "inputs", tiles: "items", bars: "items", formula: "steps" };
+    if (!kinds[k.visual.kind]) errors.push("concept " + k.id + ": unknown visual kind " + k.visual.kind);
+    else if (!k.visual[kinds[k.visual.kind]] || !k.visual[kinds[k.visual.kind]].length) errors.push("concept " + k.id + ": visual has no " + kinds[k.visual.kind]);
+    if (JSON.stringify(k.visual).toLowerCase().indexOf("</script") >= 0) errors.push("concept " + k.id + ": visual contains </script");
   });
   c.topics.forEach(function (t) { if (e.qsByTopic[t.id].length < 3) errors.push("topic " + t.id + " has fewer than 3 questions (pre-test needs 3)"); });
 
@@ -89,21 +107,22 @@ function validate(c) {
 
 function report(c, v) {
   var e = v.engine, L = [];
-  var types = ["mc", "sata", "order", "match", "tf", "calc"];
+  var types = ["mc", "sata", "bowtie", "order", "match", "tf", "calc"];
   var tname = { mc: "Multiple choice", sata: "Select all", order: "Put in order", match: "Matching", tf: "True/false", calc: "Dosage calc (typed)" };
   L.push("## Questions per topic and per format\n");
-  L.push("| # | Topic | MC | SATA | Order | Match | T/F | Calc | Total | Concepts | Last-pass items |");
-  L.push("|---|---|---|---|---|---|---|---|---|---|---|");
+  L.push("| # | Topic | MC | SATA | Bow tie | Order | Match | T/F | Calc | Total | Concepts | Visuals | Last-pass items |");
+  L.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
   var colTot = {}; types.forEach(function (t) { colTot[t] = 0; });
   c.topics.forEach(function (t, i) {
     var qs = e.qsByTopic[t.id].map(function (id) { return e.qById[id]; }), row = [i + 1, t.name];
     types.forEach(function (ty) { var n = qs.filter(function (q) { return q.type === ty; }).length; colTot[ty] += n; row.push(n || "·"); });
     row.push("**" + qs.length + "**");
     row.push(c.concepts.filter(function (k) { return k.topic === t.id; }).length);
+    row.push(c.concepts.filter(function (k) { return k.topic === t.id && k.visual; }).length || "·");
     row.push(qs.filter(function (q) { return q.hy; }).length || "·");
     L.push("| " + row.join(" | ") + " |");
   });
-  L.push("| | **All** | " + types.map(function (t) { return colTot[t]; }).join(" | ") + " | **" + c.questions.length + "** | " + c.concepts.length + " | " + e.hyIds().length + " |");
+  L.push("| | **All** | " + types.map(function (t) { return colTot[t]; }).join(" | ") + " | **" + c.questions.length + "** | " + c.concepts.length + " | " + c.concepts.filter(function (k) { return k.visual; }).length + " | " + e.hyIds().length + " |");
   L.push("");
   L.push("## What each topic came from\n");
   L.push("| Topic | Slides | Study guide | Thin? |");
@@ -124,7 +143,7 @@ function report(c, v) {
   });
   L.push("");
   L.push("## Checks\n");
-  L.push("- Wrong-option explanations: **" + v.wrongExplained + " of " + v.wrongTotal + "** (multiple choice, select all, true/false, calc traps)");
+  L.push("- Wrong-option explanations: **" + v.wrongExplained + " of " + v.wrongTotal + "** (multiple choice, select all, bow tie, true/false, calc traps)");
   L.push("- Order and matching step/pair reasons: **" + v.itemExplained + " of " + v.itemTotal + "**");
   L.push("- Every question has a key idea and names its source file: **" + (v.errors.filter(function (x) { return /key idea|source/.test(x); }).length ? "NO" : "yes") + "**");
   L.push("- Duplicates (identical stems or 80%+ word overlap): **" + v.dupes.length + "**");
